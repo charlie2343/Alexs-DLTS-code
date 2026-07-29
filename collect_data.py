@@ -13,10 +13,10 @@ def avg(waveforms):
 def collect(sr, num_waveforms):
 
     # Start and configure oscilloscope current session
-    NI5133 = niscope.Session('Dev1')  
+    NI5133 = niscope.Session('Dev1', reset_device=True)  
     num_samples = scope5133.config5133_single(NI5133, vpp0=4, vpp1=4, t=10e-6, sr=sr, offset0=-2, offset1=0, trigger_out=True)
-    NI5133.configure_trigger_edge(trigger_source="1", level=0.1, slope=niscope.TriggerSlope.NEGATIVE, trigger_coupling=niscope.TriggerCoupling.DC)
-
+    #NI5133.configure_trigger_edge(trigger_source="1", level=0.1, slope=niscope.TriggerSlope.NEGATIVE, trigger_coupling=niscope.TriggerCoupling.DC)
+    NI5133.configure_trigger_immediate()
     '''
     execute acquisition:
     data[0] --> t
