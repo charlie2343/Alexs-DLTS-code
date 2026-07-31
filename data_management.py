@@ -90,7 +90,20 @@ def print_all():
     pd.set_option("display.max_columns", None)
     pd.set_option("display.width", None)
 
-    print(df)
+    return df
+
+def print_trial_rows(setup_id):
+    conn = sqlite3.connect(DB_PATH)
+    df = pd.read_sql_query("SELECT * FROM measurements WHERE setup_id = ?", conn, params=(setup_id,))
+    conn.close()
+
+    df = df.sort_values(by=["setup_id", "voltage"])
+
+    pd.set_option("display.max_rows", None)
+    pd.set_option("display.max_columns", None)
+    pd.set_option("display.width", None)
+
+    return df
 
 def get_trial_data(setup_id):
     conn = sqlite3.connect(DB_PATH)

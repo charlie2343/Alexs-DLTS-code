@@ -18,7 +18,8 @@ import niscope
 import matplotlib.pyplot as plt
 from scipy.optimize import curve_fit
 import numpy as np
-import data_management
+#import data_management
+import data_management_claude as data_management
 
 sr = 100e6
 num_waveforms = 50
@@ -27,7 +28,7 @@ SIG_CH = 1
 GAIN = 1e4
 RESISTANCE = 9.98 * 1e3
 CH0_CORRECTION = 0.0023
-CH1_CORRECTION = 0.03935
+CH1_CORRECTION = 0.063
 warm_start_time = {
     0:  0.04,
     1:  0.08,
@@ -63,11 +64,12 @@ ah = rm.open_resource('GPIB0::28::INSTR')
 SRS_PORT = 3
 
 
-def setup_ah(avg_time, dc_bias,  V_max):
+def setup_ah(avg_time, dc_bias,  V_max, bias):
     ah.write(f"AV {avg_time}")  # 
     time.sleep(0.5)
-    ah.write(f"BI {dc_bias}")   # 启用DC bias mode 2对应的电阻
-    time.sleep(0.5)
+    if bias: 
+        ah.write(f"BI {dc_bias}")   # 启用DC bias mode 2对应的电阻
+        time.sleep(0.5)
     ah.write(f"V {V_max}")      # 设置测量电压
     time.sleep(1)
     ah.write("UNITS 4")
@@ -83,7 +85,7 @@ def set_srs_voltage(voltage):
     return actual_voltage
 
 def measure_ah(sleep_time):
-    time.sleep(1)
+    # time.sleep(2)
     result = ah.query("SI")
     # time.sleep(sleep_time)
     # result = ah.read()
@@ -127,20 +129,20 @@ def butterfly_loop_measure(voltages):
     return data
 
 
-def collect_scope_power(scope, averages):
+def collect_scope_power(scope, averages, voltage):
     # average `averages` single acquisitions, apply the same channel corrections as the R calc
     waveforms = [scope5133.exe5133_single(scope, num_samples, plot=False, save=False)
                  for _ in range(averages)]
     avg_data = np.mean(np.stack(waveforms), axis=0)
 
-    tia = avg_data[TIA_CH] + CH0_CORRECTION
-    sig = avg_data[SIG_CH] - CH1_CORRECTION
+    tia = avg_data[TIA_CH] + CH1_CORRECTION + voltage
+    sig = avg_data[SIG_CH]
     time = avg_data[0]
 
     current = tia / GAIN            # A, TIA transimpedance gain
     power = sig * current
     raw_data = [time, sig, current]
-    avg_power = np.mean(sig * current)  # W, average instantaneous power over the record
+    avg_power = np.mean(voltage * current *2)  # W, average instantaneous power over the record
     return avg_power, raw_data
 
 
@@ -174,36 +176,70 @@ def save_to_csv(filename, data):
 
 
 
-def hot_cap_db(voltages, scope, averages, setup_id):
+def hot_cap_db(voltages, scope, averages, setup_id, get_raw_scope_):
     conn = data_management.get_connection()
     open_srs_conn()
     for v in voltages + [0]:
+        start_time = time.time()
+        print(f"requested_voltage {v}")
         actual_v = set_srs_voltage(v)
+        power, scope_raw = collect_scope_power(scope, averages, voltage = v)
+        print(f"Power is {power}, time elapsed scope measurement {time.time() - start_time}")
         capacitance, loss, raw = measure_ah(sleep_time=2)
         #print(f"{raw} of type {type(raw)}")
-        power, scope_raw = collect_scope_power(scope, averages)
-        print(f"Bias: {actual_v} V, Capacitance: {capacitance} pF, "
-              f"Loss: {loss} GO, Power: {power:.4g} W")
-        data_management.save_measurement(conn, setup_id, actual_v, capacitance, loss, power, raw, scope_raw[0], scope_raw[1], scope_raw[2], get_raw_scope=True)
+
+        print(f"SRS Voltage: {actual_v} V, Capacitance: {capacitance} pF, "
+              f"Loss: {loss} GO, Power: {power*1e6:.4g} uW, cap measure time {time.time() - start_time}")
+        data_management.save_measurement(conn, setup_id,data_management.new_run_timestamp(),  actual_v, capacitance, loss, power, raw, scope_raw[0], scope_raw[1], scope_raw[2], get_raw_scope=get_raw_scope_)
+        # capacitance, loss, raw = measure_ah(sleep_time=2)
+        # data_management.save_measurement(conn, setup_id,data_management.new_run_timestamp(),  actual_v, capacitance, loss, power, raw, scope_raw[0], scope_raw[1], scope_raw[2], get_raw_scope=False)
     close_srs_conn()
 
 
+def hot_cap_db_measure(num_measurements, scope, averages, setup_id):
+    conn = data_management.get_connection()
+    open_srs_conn()
+    for measurement in range(0,num_measurements):
+        start_time = time.time()
+        capacitance, loss, raw = measure_ah(sleep_time=2)
+        #print(f"{raw} of type {type(raw)}")
+        power = 0
+        scope_raw = [[],[],[]]
+        data_management.save_measurement(conn, setup_id,data_management.new_run_timestamp(),  0, capacitance, loss, power, raw, scope_raw[0], scope_raw[1], scope_raw[2], get_raw_scope=False)
+        print(f"Measurement number {measurement} out of {num_measurements} V, Capacitance: {capacitance} pF, "
+                      f"Loss: {loss} GO, Power: {power*1e6:.4g} uW, Total measurement time {time.time() - start_time}")
+    close_srs_conn()
+
+def compute_voltages(resistance, max_wattage, watt_increments): 
+    wattages = np.arange(0, max_wattage+watt_increments, watt_increments)
+    ## divided by two because batt does +/-
+    voltage =np.sqrt(wattages * resistance * 1e-6) /2
+    return np.round(voltage, 3)
+    
+    
 
 def main():
     #voltages = generate_voltage_points(type = 'triangle_d', num_cycles=1, step_size=0.3, range_max=3)  # 可以调整循环次数
-    voltages = np.arange(0,2.5,0.5)
-    sleep_time = setup_ah(avg_time=5, dc_bias=2, V_max=0.02)
+    # voltages = np.linspace(0,1.825184922,5)
+    # voltage = np.linspace(0,0.9989994995, 5)
+    # voltages = compute_voltages(9.98*1e3, 100, 25)
+    voltages = compute_voltages(33313, 150, 15)
+    #print(f"asd;lfjasdf voltages {voltages}")
+    voltages = np.concatenate((voltages, voltages[::-1]))
+    #  voltages = voltages[::-1] 
+    #voltages *= -1
+    print(voltages)
+    sleep_time = setup_ah(avg_time=4, dc_bias=2, V_max=0.02, bias = False)
     #print(measure_ah(1))
-    
     # data = hot_cap(voltages,NI5133,100)
     # reset_instruments()
-    # ## ouptuts bias voltage, capacitance, loss, power, ah raw data, and scope_raw_data = [time, sig, tia]
+    # ## ouptuts bias voltage, capacitance, loss, power (watts), ah raw data, and scope_raw_data = [time, sig, tia]
     # save_to_csv(f'hot_capacitance_t{1}.csv', data)
     # print("w's in the chat")
-
-    hot_cap_db(voltages, NI5133, 100, "Trial 1")
-    reset_instruments()
-
+    hot_cap_db(voltages, NI5133, 100, "sample_test_v7", True)
+    #hot_cap_db_measure(15, NI5133, 2716, "4hr_bridge_test")
+    # reset_instruments()
+ 
 
 
 if __name__ == "__main__":
