@@ -223,21 +223,21 @@ def main():
     # voltages = np.linspace(0,1.825184922,5)
     # voltage = np.linspace(0,0.9989994995, 5)
     # voltages = compute_voltages(9.98*1e3, 100, 25)
-    voltages = compute_voltages(33313, 150, 15)
+    voltages = compute_voltages(33313, 250, 10)
     #print(f"asd;lfjasdf voltages {voltages}")
     voltages = np.concatenate((voltages, voltages[::-1]))
     #  voltages = voltages[::-1] 
     #voltages *= -1
     print(voltages)
-    sleep_time = setup_ah(avg_time=4, dc_bias=2, V_max=0.02, bias = False)
+    sleep_time = setup_ah(avg_time=5, dc_bias=2, V_max=0.02, bias = False)
     #print(measure_ah(1))
     # data = hot_cap(voltages,NI5133,100)
     # reset_instruments()
     # ## ouptuts bias voltage, capacitance, loss, power (watts), ah raw data, and scope_raw_data = [time, sig, tia]
     # save_to_csv(f'hot_capacitance_t{1}.csv', data)
     # print("w's in the chat")
-    hot_cap_db(voltages, NI5133, 100, "sample_test_v7", True)
-    #hot_cap_db_measure(15, NI5133, 2716, "4hr_bridge_test")
+    hot_cap_db(voltages, NI5133, 100, "sample_test_v8", True)
+    #hot_cap_db_measure(7200, NI5133, 100, "4hr_bridge_test_v2")
     # reset_instruments()
  
 
